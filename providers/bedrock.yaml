@@ -1,0 +1,38 @@
+# Amazon Bedrock with a Bedrock API key (option B, the setup in use).
+# The gateway translates OpenAI chat requests to Bedrock's native Converse API
+# (POST /model/<model id>/converse on bedrock-runtime) and authenticates with
+# "Authorization: Bearer <Bedrock API key>". Works with eu.anthropic.claude-sonnet-4-6.
+# (Bedrock's OpenAI-compatible Chat Completions endpoints do not serve Sonnet 4.6 in eu-west-1.)
+apiVersion: gateway.envoyproxy.io/v1alpha1
+kind: Backend
+metadata: { name: bedrock-1, namespace: ai-platform }
+spec:
+  endpoints:
+  - fqdn: { hostname: bedrock-runtime.eu-west-1.amazonaws.com, port: 443 }
+---
+apiVersion: aigateway.envoyproxy.io/v1beta1
+kind: AIServiceBackend
+metadata: { name: bedrock-1, namespace: ai-platform }
+spec:
+  schema: { name: AWSBedrock }         # native Converse API, not the OpenAI-compatible one
+  backendRef: { name: bedrock-1, kind: Backend, group: gateway.envoyproxy.io }
+---
+apiVersion: aigateway.envoyproxy.io/v1beta1
+kind: BackendSecurityPolicy
+metadata: { name: bedrock-1-key, namespace: ai-platform }
+spec:
+  targetRefs:
+  - { group: aigateway.envoyproxy.io, kind: AIServiceBackend, name: bedrock-1 }
+  type: APIKey                          # Bedrock API key as a Bearer token
+  apiKey:
+    secretRef: { name: bedrock-key-1 }  # synced by security/external-secret-bedrock.yaml
+---
+apiVersion: gateway.networking.k8s.io/v1      # v1alpha3 on Gateway API releases before v1.4
+kind: BackendTLSPolicy
+metadata: { name: bedrock-tls, namespace: ai-platform }
+spec:
+  targetRefs:
+  - { group: gateway.envoyproxy.io, kind: Backend, name: bedrock-1 }
+  validation:
+    wellKnownCACertificates: System
+    hostname: bedrock-runtime.eu-west-1.amazonaws.com

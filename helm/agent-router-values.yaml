@@ -1,0 +1,7 @@
+# Copy ONLY the keys you change from:
+#   helm show values oci://docker.io/envoyproxy/ai-gateway-helm --version v1.3.0
+# Typical changes: controller replicas (2), resources, log level, ext-proc OTEL env vars.
+
+controller:
+  # adds a "user" label (from the x-gateway-user header) to the gen_ai_* metrics
+  metricsRequestHeaderAttributes: "x-gateway-user:user"

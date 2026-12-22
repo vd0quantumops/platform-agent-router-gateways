@@ -1,0 +1,32 @@
+# Every caller needs a valid Entra ID token with the AI.Gateway.Invoke role.
+apiVersion: gateway.envoyproxy.io/v1alpha1
+kind: SecurityPolicy
+metadata:
+  name: gateway-auth
+  namespace: ai-platform
+spec:
+  targetRefs:
+  - { group: gateway.networking.k8s.io, kind: HTTPRoute, name: ai-gateway-route }
+  jwt:
+    providers:
+    - name: entra-id
+      issuer: https://login.microsoftonline.com/YOUR_TENANT_ID/v2.0
+      audiences:
+      - YOUR_GATEWAY_API_CLIENT_ID
+      - api://YOUR_GATEWAY_API_CLIENT_ID
+      remoteJWKS:
+        uri: https://login.microsoftonline.com/YOUR_TENANT_ID/discovery/v2.0/keys
+      claimToHeaders:                        # signed-in user (SSO) -> header for per-user limits and metrics
+      - { claim: preferred_username, header: x-gateway-user }
+  authorization:
+    defaultAction: Deny
+    rules:
+    - name: allow-gateway-role
+      action: Allow
+      principal:
+        jwt:
+          provider: entra-id
+          claims:
+          - name: roles
+            valueType: StringArray
+            values: ["AI.Gateway.Invoke"]

@@ -1,0 +1,28 @@
+# Scrape the AI gateway pods with the existing kube-prometheus-stack (release: prometheus-stack).
+apiVersion: monitoring.coreos.com/v1
+kind: PodMonitor
+metadata:
+  name: ai-gateway-genai
+  namespace: envoy-gateway-system
+  labels: { release: prometheus-stack }     # = podMonitorSelector of your Prometheus
+spec:
+  selector:
+    matchLabels: { gateway.envoyproxy.io/owning-gateway-name: ai-gateway }
+  podMetricsEndpoints:
+  - port: aigw-admin            # Agent Router sidecar (ai-gateway-extproc), :1064/metrics -> gen_ai_* metrics
+    path: /metrics
+    interval: 30s
+---
+apiVersion: monitoring.coreos.com/v1
+kind: PodMonitor
+metadata:
+  name: ai-gateway-envoy
+  namespace: envoy-gateway-system
+  labels: { release: prometheus-stack }
+spec:
+  selector:
+    matchLabels: { gateway.envoyproxy.io/owning-gateway-name: ai-gateway }
+  podMetricsEndpoints:
+  - port: metrics               # Envoy, :19001/stats/prometheus -> envoy_* metrics (status codes, 429s)
+    path: /stats/prometheus
+    interval: 30s

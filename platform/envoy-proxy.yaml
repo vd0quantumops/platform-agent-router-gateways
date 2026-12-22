@@ -1,0 +1,74 @@
+apiVersion: gateway.envoyproxy.io/v1alpha1
+kind: EnvoyProxy
+metadata:
+  name: ai-gateway-proxy
+  namespace: ai-platform
+spec:
+  shutdown:
+    drainTimeout: 300s
+  telemetry:
+    accessLog:
+      settings:
+      - format:
+          type: JSON
+          json:
+            time: "%START_TIME%"
+            path: "%REQ(:PATH)%"
+            status: "%RESPONSE_CODE%"
+            flags: "%RESPONSE_FLAGS%"
+            duration_ms: "%DURATION%"
+            model: "%REQ(X-AI-EG-MODEL)%"
+            upstream: "%UPSTREAM_HOST%"
+            input_tokens: "%DYNAMIC_METADATA(io.envoy.ai_gateway:llm_input_token)%"
+            output_tokens: "%DYNAMIC_METADATA(io.envoy.ai_gateway:llm_output_token)%"
+            request_id: "%REQ(X-REQUEST-ID)%"
+        sinks:
+        - type: File
+          file: { path: /dev/stdout }
+  provider:
+    type: Kubernetes
+    kubernetes:
+      envoyServiceAccount:
+        name: ai-gateway-envoy
+      envoyService:
+        type: LoadBalancer
+        annotations:
+          service.beta.kubernetes.io/aws-load-balancer-type: external
+          service.beta.kubernetes.io/aws-load-balancer-scheme: internet-facing
+          service.beta.kubernetes.io/aws-load-balancer-nlb-target-type: ip
+          # HTTPS ends on the NLB with your ACM certificate (must be in eu-west-1)
+          service.beta.kubernetes.io/aws-load-balancer-ssl-cert: arn:aws:acm:YOUR_REGION:YOUR_AWS_ACCOUNT_ID:certificate/YOUR_CERTIFICATE_ID
+          service.beta.kubernetes.io/aws-load-balancer-ssl-ports: "443"
+          service.beta.kubernetes.io/aws-load-balancer-ssl-negotiation-policy: ELBSecurityPolicy-TLS13-1-2-2021-06
+          service.beta.kubernetes.io/aws-load-balancer-backend-protocol: tcp      # plain HTTP to Envoy inside the VPC
+          # health check on Envoy's readiness endpoint
+          service.beta.kubernetes.io/aws-load-balancer-healthcheck-protocol: http
+          service.beta.kubernetes.io/aws-load-balancer-healthcheck-port: "19003"   # Envoy readiness port (19001 is metrics)
+          service.beta.kubernetes.io/aws-load-balancer-healthcheck-path: /ready
+          service.beta.kubernetes.io/aws-load-balancer-attributes: load_balancing.cross_zone.enabled=true,deletion_protection.enabled=true
+          service.beta.kubernetes.io/aws-load-balancer-target-group-attributes: deregistration_delay.timeout_seconds=300
+      envoyDeployment:
+        replicas: 3
+        pod:
+          topologySpreadConstraints:
+          - maxSkew: 1
+            topologyKey: topology.kubernetes.io/zone
+            whenUnsatisfiable: DoNotSchedule
+            labelSelector:
+              matchLabels:
+                gateway.envoyproxy.io/owning-gateway-name: ai-gateway
+                gateway.envoyproxy.io/owning-gateway-namespace: ai-platform
+        container:
+          resources:
+            requests: { cpu: 500m, memory: 512Mi }
+            limits: { memory: 1Gi }
+      envoyHpa:
+        minReplicas: 3
+        maxReplicas: 10
+        metrics:
+        - type: Resource
+          resource:
+            name: cpu
+            target: { type: Utilization, averageUtilization: 60 }
+      envoyPDB:
+        minAvailable: 2

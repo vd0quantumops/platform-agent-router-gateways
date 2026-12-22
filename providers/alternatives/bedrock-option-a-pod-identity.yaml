@@ -1,0 +1,37 @@
+# ALTERNATIVE, not in use: Bedrock option A, EKS Pod Identity (no key stored).
+# Needs the IAM role from aws/alternatives/bedrock-option-a-policy.json, a Pod Identity
+# association for envoy-gateway-system/ai-gateway-envoy, and an Envoy restart afterwards.
+# Use EITHER this file OR providers/bedrock.yaml, and point eu.anthropic.claude-sonnet-4-6 at bedrock-eu.
+apiVersion: gateway.envoyproxy.io/v1alpha1
+kind: Backend
+metadata: { name: bedrock-eu, namespace: ai-platform }
+spec:
+  endpoints:
+  - fqdn: { hostname: bedrock-runtime.eu-west-1.amazonaws.com, port: 443 }
+---
+apiVersion: aigateway.envoyproxy.io/v1beta1
+kind: AIServiceBackend
+metadata: { name: bedrock-eu, namespace: ai-platform }
+spec:
+  schema: { name: AWSBedrock }
+  backendRef: { name: bedrock-eu, kind: Backend, group: gateway.envoyproxy.io }
+---
+apiVersion: aigateway.envoyproxy.io/v1beta1
+kind: BackendSecurityPolicy
+metadata: { name: bedrock-eu-auth, namespace: ai-platform }
+spec:
+  targetRefs:
+  - { group: aigateway.envoyproxy.io, kind: AIServiceBackend, name: bedrock-eu }
+  type: AWSCredentials
+  awsCredentials:
+    region: eu-west-1
+---
+apiVersion: gateway.networking.k8s.io/v1
+kind: BackendTLSPolicy
+metadata: { name: bedrock-eu-tls, namespace: ai-platform }
+spec:
+  targetRefs:
+  - { group: gateway.envoyproxy.io, kind: Backend, name: bedrock-eu }
+  validation:
+    wellKnownCACertificates: System
+    hostname: bedrock-runtime.eu-west-1.amazonaws.com

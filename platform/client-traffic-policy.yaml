@@ -1,0 +1,20 @@
+apiVersion: gateway.envoyproxy.io/v1alpha1
+kind: ClientTrafficPolicy
+metadata:
+  name: ai-gateway-client
+  namespace: ai-platform
+spec:
+  targetRefs:
+  - group: gateway.networking.k8s.io
+    kind: Gateway
+    name: ai-gateway
+  timeout:
+    http:
+      requestReceivedTimeout: 30s
+      idleTimeout: 300s
+  connection:
+    bufferLimit: 10Mi
+  headers:
+    withUnderscoresAction: RejectRequest
+    earlyRequestHeaders:
+      remove: ["x-gateway-user"]       # only the gateway may set this, from the token

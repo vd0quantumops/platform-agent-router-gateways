@@ -1,0 +1,71 @@
+# One BackendTrafficPolicy for the route: shared rate limits + retry + health check.
+apiVersion: gateway.envoyproxy.io/v1alpha1
+kind: BackendTrafficPolicy
+metadata:
+  name: gateway-traffic
+  namespace: ai-platform
+spec:
+  targetRefs:
+  - { group: gateway.networking.k8s.io, kind: HTTPRoute, name: ai-gateway-route }
+  rateLimit:
+    type: Global
+    global:
+      rules:
+      - limit: { requests: 600, unit: Minute }          # whole gateway
+      # per signed-in person (one counter per x-gateway-user value); app tokens have no such header
+      - clientSelectors:
+        - headers:
+          - { name: x-gateway-user, type: Distinct }
+        limit: { requests: 60, unit: Minute }
+      - clientSelectors:
+        - headers:
+          - { name: x-gateway-user, type: Distinct }
+        limit: { requests: 500000, unit: Day }           # tokens per person per day (UTC)
+        cost:
+          request: { from: Number, number: 0 }
+          response:
+            from: Metadata
+            metadata: { namespace: io.envoy.ai_gateway, key: llm_total_token }
+      - clientSelectors:
+        - headers:
+          - { name: x-ai-eg-model, type: Exact, value: gpt-4o }
+        limit: { requests: 2000000, unit: Hour }               # tokens per hour
+        cost:
+          request: { from: Number, number: 0 }
+          response:
+            from: Metadata
+            metadata: { namespace: io.envoy.ai_gateway, key: llm_total_token }
+      - clientSelectors:
+        - headers:
+          - { name: x-ai-eg-model, type: Exact, value: gemini-3.5-flash }
+        limit: { requests: 2000000, unit: Hour }               # tokens per hour
+        cost:
+          request: { from: Number, number: 0 }
+          response:
+            from: Metadata
+            metadata: { namespace: io.envoy.ai_gateway, key: llm_total_token }
+      - clientSelectors:
+        - headers:
+          - { name: x-ai-eg-model, type: Exact, value: eu.anthropic.claude-sonnet-4-6 }
+        limit: { requests: 1000000, unit: Hour }               # tokens per hour
+        cost:
+          request: { from: Number, number: 0 }
+          response:
+            from: Metadata
+            metadata: { namespace: io.envoy.ai_gateway, key: llm_total_token }
+  retry:
+    numRetries: 1
+    numAttemptsPerPriority: 1          # with a second key, the retry moves to the standby
+    retryOn:
+      triggers: [connect-failure, reset, retriable-status-codes]
+      httpStatusCodes: [502, 503, 504]
+    perRetry:
+      backOff: { baseInterval: 250ms, maxInterval: 2s }
+  healthCheck:
+    passive:
+      consecutive5XxErrors: 5
+      interval: 10s
+      baseEjectionTime: 30s
+      maxEjectionPercent: 100
+  timeout:
+    tcp: { connectTimeout: 5s }

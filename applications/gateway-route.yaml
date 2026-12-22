@@ -1,0 +1,44 @@
+# One URL (ai-gateway.example.com), all models. The "model" in the request picks the provider.
+# modelNameOverride = the name the PROVIDER expects:
+#   Azure  -> the deployment name (Azure portal -> Deployments -> Name), not the model name
+#   Gemini -> a model ID from GET /v1beta/openai/models, without the "models/" prefix
+#   Bedrock-> the inference profile ID (aws bedrock list-inference-profiles)
+# Add a rule only for a backend that is applied; apply with --server-side --force-conflicts.
+apiVersion: aigateway.envoyproxy.io/v1beta1
+kind: AIGatewayRoute
+metadata:
+  name: ai-gateway-route            # the generated HTTPRoute gets the same name
+  namespace: ai-platform
+spec:
+  parentRefs:
+  - { name: ai-gateway, kind: Gateway, group: gateway.networking.k8s.io }
+  hostnames: ["ai-gateway.example.com"]
+  llmRequestCosts:
+  - { metadataKey: llm_input_token,  type: InputToken }
+  - { metadataKey: llm_output_token, type: OutputToken }
+  - { metadataKey: llm_total_token,  type: TotalToken }
+  rules:
+  - name: gpt-4o
+    matches:
+    - headers:
+      - { type: Exact, name: x-ai-eg-model, value: gpt-4o }
+    backendRefs:
+    - { name: azure-openai-1, priority: 0, modelNameOverride: gpt-4o }                       # Azure deployment name
+    timeouts:
+      request: 300s                 # default is 60 s, too short for long completions
+  - name: gemini-3-5-flash          # rule names: lowercase, digits and "-" only (no dots)
+    matches:
+    - headers:
+      - { type: Exact, name: x-ai-eg-model, value: gemini-3.5-flash }
+    backendRefs:
+    - { name: gemini-1, priority: 0, modelNameOverride: gemini-3.5-flash }                   # gemini-2.5-flash is retired for new users
+    timeouts:
+      request: 300s
+  - name: claude-sonnet-4-6
+    matches:
+    - headers:
+      - { type: Exact, name: x-ai-eg-model, value: eu.anthropic.claude-sonnet-4-6 }
+    backendRefs:
+    - { name: bedrock-1, priority: 0, modelNameOverride: eu.anthropic.claude-sonnet-4-6 }
+    timeouts:
+      request: 300s
